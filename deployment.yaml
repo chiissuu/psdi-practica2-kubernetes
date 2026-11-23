@@ -1,0 +1,33 @@
+# Utilizamos la API de Kubernetes para los Deployments.
+apiVersion: apps/v1
+kind: Deployment
+
+metadata:
+  name: rpc-server
+  namespace: default
+
+spec:
+  # Ejecutamos tres replicas del servidor para repartir las peticiones.
+  replicas: 3
+
+  # El Deployment identifica sus pods mediante esta etiqueta.
+  selector:
+    matchLabels:
+      app: rpc-server
+
+  # Definimos como seran los pods que debe crear.
+  template:
+    metadata:
+      labels:
+        app: rpc-server
+
+    spec:
+      containers:
+        - name: rpc-server
+
+          # Imagen del servidor que hemos publicado en Docker Hub.
+          image: chiisuuu/rpc-server:1.0
+
+          # Puerto en el que escucha el servidor dentro del contenedor.
+          ports:
+            - containerPort: 5000
