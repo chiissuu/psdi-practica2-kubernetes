@@ -6,7 +6,7 @@ Se reutiliza el cliente, el protocolo TCP/JSON y el servidor de P1. En esta prá
 
 ## Funcionalidades
 
-- Imagen Docker basada en Python 3.13 y publicada como `chiisuuu/rpc-server:1.0`.
+- Imagen Docker basada en Python 3.13, con ejecución sin root. El manifiesto actual utiliza `chiisuuu/rpc-server:1.1`.
 - Deployment `rpc-server` con tres réplicas.
 - Service `rpc-service` de tipo NodePort, accesible mediante el puerto TCP 30007 de un nodo.
 - Reparto de conexiones entre los pods del servidor.
@@ -63,7 +63,8 @@ El Service selecciona los pods mediante la etiqueta `app: rpc-server` y permite 
 │   ├── rpc_server.py
 │   └── server.py
 ├── tests/
-│   └── test_rpc.py
+│   ├── test_rpc.py
+│   └── test_security.py
 ├── Dockerfile
 ├── deployment.yaml
 ├── service.yaml
@@ -97,8 +98,8 @@ cd psdi-practica2-kubernetes
 Con Docker instalado y en ejecución, construir y arrancar el contenedor:
 
 ```bash
-docker build -t rpc-server:1.0 .
-docker run --rm --name rpc-server -p 5000:5000 rpc-server:1.0
+docker build -t rpc-server:1.1 .
+docker run --rm --name rpc-server -p 5000:5000 rpc-server:1.1
 ```
 
 Desde otra terminal, en la raíz del proyecto:
@@ -111,7 +112,15 @@ El resultado esperado es `11`. Para detener el contenedor, pulsar Ctrl+C en la t
 
 ## Despliegue en Kubernetes
 
-Se necesita un clúster ya configurado y un contexto de kubectl con acceso a él. El manifiesto referencia la imagen `chiisuuu/rpc-server:1.0`; para utilizar otra imagen hay que publicarla en un registro accesible y actualizar `image` en `deployment.yaml`.
+Se necesita un clúster ya configurado y un contexto de kubectl con acceso a él. El manifiesto referencia `chiisuuu/rpc-server:1.1`, que incorpora los límites de seguridad. Antes de aplicarlo, construir y publicar esa versión desde el ordenador con Docker:
+
+```bash
+docker build -t chiisuuu/rpc-server:1.1 .
+docker login
+docker push chiisuuu/rpc-server:1.1
+```
+
+Estos comandos requieren acceso a ese repositorio de Docker Hub. Para utilizar otra cuenta o imagen, actualizar también `image` en `deployment.yaml`. Subir el código a GitHub no construye ni publica la imagen automáticamente.
 
 Desde la carpeta con los manifiestos, en el nodo de control:
 
@@ -181,7 +190,7 @@ Repetir `python -B prueba_carga.py` desde el ordenador local, sin cambiar sus pa
 | 1 | 12 | 0 | 12,89 segundos |
 | 3 | 12 | 0 | 6,46 segundos |
 
-Estos tiempos corresponden a la ejecución recogida en la memoria. Con tres réplicas, el tiempo se redujo aproximadamente a la mitad para esa carga. El reparto de conexiones y las esperas influyen en el resultado; disponer de tres réplicas no garantiza una reducción exacta a un tercio.
+Estos tiempos corresponden a la ejecución original recogida en la memoria, con la imagen 1.0. No son mediciones de la versión 1.1. Con tres réplicas, el tiempo se redujo aproximadamente a la mitad para esa carga. El reparto de conexiones y las esperas influyen en el resultado; disponer de tres réplicas no garantiza una reducción exacta a un tercio.
 
 `kubectl scale` cambia el recurso del clúster, pero no modifica el YAML local. Volver a aplicar `deployment.yaml` restablece sus tres réplicas.
 
@@ -199,13 +208,25 @@ Sustituir `NOMBRE_DEL_POD` por uno de los nombres mostrados. Kubernetes crea un 
 
 En la prueba de la práctica se recuperaron las tres réplicas y una nueva llamada a `sumar(4, 7)` devolvió `11` utilizando el mismo punto de acceso.
 
+## Límites de seguridad
+
+Se mantienen el protocolo TCP/JSON, las tres réplicas y el NodePort 30007:
+
+- Cada servidor acepta hasta 20 conexiones entre las atendidas y las que esperan.
+- La recepción completa de una petición tiene un plazo de diez segundos y un máximo de 64 KiB.
+- Las operaciones aceptan números entre -1.000.000 y 1.000.000, exponentes entre -100 y 100 y tareas de espera de hasta diez segundos.
+- El contenedor utiliza UID y GID 10001, sin root ni escalada de privilegios.
+- Cada pod solicita 100m de CPU y 64 MiB de memoria y tiene límites de 500m de CPU y 128 MiB.
+
+La prueba de carga conserva sus doce peticiones, seis llamadas concurrentes y tareas de dos segundos. El acceso al NodePort debe seguir restringido a la IP del cliente.
+
 ## Pruebas del código RPC
 
 ```bash
 python -m unittest discover -s tests -v
 ```
 
-Estas dos pruebas comprueban el protocolo y el dispatcher heredados de P1. El despliegue, el reparto entre pods, la prueba de carga y la sustitución de un pod se comprobaron por separado en el clúster.
+Las dos pruebas originales comprueban el protocolo y el dispatcher heredados de P1. Las ocho pruebas adicionales de `test_security.py` comprueban los límites y que las operaciones de la práctica siguen funcionando. El despliegue, el reparto entre pods, la prueba de carga y la sustitución de un pod se comprobaron por separado en el clúster durante la práctica.
 
 ## Material de clase y licencia
 

@@ -8,6 +8,9 @@ WORKDIR /app
 COPY server/ ./server/
 COPY common/ ./common/
 
+# El servidor no necesita permisos de root ni escribir en la carpeta de la aplicación.
+USER 10001:10001
+
 # Declaramos el puerto TCP en el que escucha el servidor.
 EXPOSE 5000
 

@@ -22,11 +22,32 @@ spec:
         app: rpc-server
 
     spec:
+      # Utilizamos el mismo usuario sin root que hemos indicado en el Dockerfile.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+
       containers:
         - name: rpc-server
 
-          # Imagen del servidor que hemos publicado en Docker Hub.
-          image: chiisuuu/rpc-server:1.0
+          # Publicamos esta versión en Docker Hub antes de aplicar el manifiesto.
+          image: chiisuuu/rpc-server:1.1
+
+          # Impedimos obtener privilegios adicionales dentro del contenedor.
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+
+          # Reservamos recursos modestos y limitamos lo que puede consumir cada pod.
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "64Mi"
+            limits:
+              cpu: "500m"
+              memory: "128Mi"
 
           # Puerto en el que escucha el servidor dentro del contenedor.
           ports:
