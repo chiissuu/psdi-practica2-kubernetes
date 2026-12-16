@@ -9,6 +9,7 @@ que no sabia lo que estaban haciendo.
 from __future__ import annotations
 
 import socket
+from threading import BoundedSemaphore
 
 from common.protocol import send_json, recv_json
 
@@ -26,6 +27,11 @@ from concurrent.futures import ThreadPoolExecutor
 # Definimos el host y el puerto del servidor.
 HOST = "0.0.0.0"
 PORT = 5000
+
+# Damos diez segundos para recibir una petición completa.
+# Las veinte plazas incluyen las conexiones atendidas y las que esperan en el pool.
+TIEMPO_RECEPCION = 10
+MAX_CONEXIONES = 20
 
 # Creamos el objeto que va a registrar y ejecutar 
 # los porcedimientos que vengan en las peticiones del client
@@ -47,6 +53,12 @@ rpc_server.register("dividir", dividir)
 
 def main():
 
+    limite_conexiones = BoundedSemaphore(MAX_CONEXIONES)
+
+    # El pool llama a esta función cuando termina un trabajo y devuelve su plaza.
+    def liberar_conexion(futura):
+        limite_conexiones.release()
+
     # Avisamos cuando se ejecute este server.py la informacion del servidor que hemos definido.
     print(f"Servidor escuchando en {HOST}:{PORT}")
 
@@ -61,7 +73,7 @@ def main():
         server_socket.bind((HOST, PORT))
 
         # El socket acepta conexiones entrantes:
-        server_socket.listen()
+        server_socket.listen(MAX_CONEXIONES)
 
         # Creamos un pool con un maximo de dos hilos trabajadores por ejemplo.
         # Si ambos estan ocupados, los nuevos trabajos esperan en cola.
@@ -75,10 +87,22 @@ def main():
                 # para relaizar la comunicacion.
                 client_socket, address = server_socket.accept()
 
+                # Si ya están ocupadas las veinte plazas, cerramos la conexión nueva.
+                # Así no acumulamos indefinidamente sockets pendientes en la memoria.
+                if not limite_conexiones.acquire(blocking=False):
+                    client_socket.close()
+                    continue
+
                 # Entregamos la conexion al pool.
                 # Un trabajador ejecutara atender_cliente con estos argumentos.
                 # submit() no espera a que termine la atencion del cliente.
-                pool.submit(atender_cliente, client_socket, address)
+                try:
+                    futura = pool.submit(atender_cliente, client_socket, address)
+                except Exception:
+                    client_socket.close()
+                    limite_conexiones.release()
+                    raise
+                futura.add_done_callback(liberar_conexion)
 
 
    
@@ -93,6 +117,9 @@ def atender_cliente(client_socket, address):
         print(f"Conexion recibida desde {address}")
 
         try:
+            # Este timeout pertenece al servidor, no al RPCClient del otro ordenador.
+            # recv_json utiliza este margen para recibir la cabecera y el cuerpo completos.
+            client_socket.settimeout(TIEMPO_RECEPCION)
 
             # Recibimos la peticion del cliente en JSON.
             # Y la procesamos para que sea un diccionario para trabajar con la request.
