@@ -1,3 +1,18 @@
 ﻿__pycache__/
 *.py[cod]
 entrega/
+.venv/
+venv/
+.env
+.env.*
+.aws/
+.idea/
+.vscode/
+
+# Claves, capturas de red y archivos generados.
+*.pem
+*.ppk
+*.key
+*.har
+*.log
+*.zip
